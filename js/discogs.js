@@ -27,7 +27,7 @@ async function get(path, params = {}) {
 
 export async function search({ artist, title, catno, barcode, q, vinylOnly = true, type = "release" }) {
   const data = await get("database/search", {
-    type, per_page: "25", artist, release_title: title, catno, barcode, q,
+    type, per_page: "50", artist, release_title: title, catno, barcode, q,
     format: vinylOnly ? "Vinyl" : "",
   });
   return (data.results || []).map((o) => ({
@@ -79,18 +79,27 @@ export async function smartSearch({ artist = "", title = "", catno = "", barcode
   if (barcode) { r = await search({ barcode, vinylOnly: false }); if (r.length) return rank(r, ctx); }
   if (catno) { r = await search({ artist, catno }); if (r.length) return rank(r, ctx); }
   if (artist || title) {
-    const [rel, mas] = await Promise.all([
+    const [rel, mas, loose] = await Promise.all([
       search({ artist, title }),
       search({ artist, title, type: "master" }).catch(() => []),
+      search({ q: [artist, title].filter(Boolean).join(" ") }).catch(() => []),
     ]);
     const seen = new Set();
-    r = [...mas, ...rel].filter((h) => !seen.has(h.type + h.id) && seen.add(h.type + h.id));
+    r = [...mas, ...rel, ...loose].filter((h) => !seen.has(h.type + h.id) && seen.add(h.type + h.id));
     if (r.length) return rank(r, ctx);
   }
   const q = [artist, title, catno].filter(Boolean).join(" ");
   if (!q) return [];
   r = await search({ q }); if (r.length) return rank(r, ctx);
   return rank(await search({ q, vinylOnly: false }), ctx);
+}
+
+/** Discogs-Link oder -Nummer → { type, id }; „m123“ oder /master/ = Originalausgabe. */
+export function parseLink(text) {
+  const t = String(text || "").trim();
+  let m = t.match(/\/(master|release)s?\/(\d+)/i) || t.match(/^\[?([mr])(\d+)\]?$/i) || t.match(/^()(\d+)$/);
+  if (!m) return null;
+  return { type: /^m/i.test(m[1]) ? "master" : "release", id: Number(m[2]) };
 }
 
 export const release = (id) => get("releases/" + id);

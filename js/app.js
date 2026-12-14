@@ -1,6 +1,6 @@
 // Oberfläche: einfache Seitensteuerung über den Teil der Adresse nach "#".
 import * as cat from "./catalog.js";
-import { smartSearch } from "./discogs.js";
+import { smartSearch, parseLink } from "./discogs.js";
 import * as claude from "./claude.js";
 import * as gh from "./github.js";
 import { settings, MODEL_OPUS, MODEL_HAIKU } from "./settings.js";
@@ -174,7 +174,7 @@ function renderRecord(id) {
   $("#addall")?.addEventListener("click", () => addToPlaylistDialog(r.tracks.map((t) => ({ r: r.id, p: t.pos }))));
   $("#other").addEventListener("click", () => {
     resetScan();
-    Object.assign(scan.fields, { artist: r.artist, title: r.title, catno: "", barcode: "" });
+    Object.assign(scan.fields, { artist: r.artist.replace(/\s*\(\d+\)$/, ""), title: r.title.replace(/\s*[([].*?[)\]]\s*/g, " ").trim() || r.title, catno: "", barcode: "" });
     scan.replaceId = r.id;
     location.hash = "#scan";
     runSearch(false);
@@ -281,14 +281,24 @@ function renderScan() {
     <div class="row"><div class="grow"><label class="field" for="f-catno">Katalognummer</label><input type="text" id="f-catno" value="${esc(f.catno)}"></div>
       <div class="grow"><label class="field" for="f-barcode">Barcode</label><input type="text" id="f-barcode" inputmode="numeric" value="${esc(f.barcode)}"></div></div>
     <p><button class="btn" id="search" ${scan.busy ? "disabled" : ""}>${ICON.search} Bei Discogs suchen</button></p>
-    <div id="hits"></div>`;
+    ${scan.replaceId && !scan.saved ? `<div class="card"><b>Ausgabe tauschen</b><p class="hint">Notizen, Bewertung und Foto bleiben erhalten. Richtige Platte nicht dabei? Albumtitel oben anpassen oder die Katalognummer vom Plattenrücken eintragen und neu suchen – oder die Platte auf discogs.com suchen und den Link hier einfügen.</p></div>` : ""}
+    <div id="hits"></div>
+    ${scan.saved ? "" : `<details${scan.replaceId ? " open" : ""}><summary class="hint">Discogs-Link direkt eingeben</summary>
+      <label class="field" for="f-link">Link oder Nummer von discogs.com (z.&nbsp;B. …/release/1234567 oder …/master/12345)</label>
+      <div class="row"><input type="text" id="f-link" class="grow" inputmode="url" placeholder="https://www.discogs.com/release/…">
+      <button class="btn" id="linkgo" ${scan.busy ? "disabled" : ""}>Übernehmen</button></div></details>`}`;
   for (const k of Object.keys(f)) $("#f-" + k).addEventListener("input", (e) => (f[k] = e.target.value));
   $("#cam").addEventListener("change", onPhoto);
   $("#cam2")?.addEventListener("change", onPhoto);
   $("#search").addEventListener("click", () => runSearch(false));
+  $("#linkgo")?.addEventListener("click", () => {
+    const hit = parseLink($("#f-link").value);
+    if (!hit) { scan.error = "Das sieht nicht nach einem Discogs-Link aus. Er muss …/release/Nummer oder …/master/Nummer enthalten."; return rerenderScan(); }
+    takeHit(hit);
+  });
   if (scan.hits && !scan.saved) {
     $("#hits").innerHTML = scan.hits.length
-      ? `<h2>Treffer – antippen zum Übernehmen</h2>${scan.replaceId ? `<p class="hint"><b>Ersetzt die bisherige Ausgabe</b> – Notizen, Bewertung und Foto bleiben erhalten.</p>` : ""}<p class="hint">Gibt es mehrere Pressungen, nimm die mit passender Katalognummer. „Originalausgabe“ steht für die Erstveröffentlichung.</p>
+      ? `<h2>Treffer – antippen zum Übernehmen</h2><p class="hint">Gibt es mehrere Pressungen, nimm die mit passender Katalognummer. „Originalausgabe“ steht für die Erstveröffentlichung.</p>
         <div class="list">${scan.hits.map((h, i) => `<button class="item" style="width:100%;background:none;border-width:0 0 1px;text-align:left" data-hit="${i}" ${scan.busy ? "disabled" : ""}>
           ${coverImg(h)}<span class="txt"><b style="white-space:normal">${esc(h.title)}</b>
           <span class="l3">${esc([h.year, h.country, h.label, h.catno].filter(Boolean).join(" · "))}</span>

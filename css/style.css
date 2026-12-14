@@ -108,3 +108,5 @@ dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--li
 dialog::backdrop { background: #000a; }
 dialog h3 { margin: 0 0 10px; }
 dialog .list { max-height: 45vh; overflow-y: auto; }
+details { margin: 12px 0; }
+details summary { cursor: pointer; padding: 8px 0; }
