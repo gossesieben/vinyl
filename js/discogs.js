@@ -43,19 +43,54 @@ export async function search({ artist, title, catno, barcode, q, vinylOnly = tru
   }));
 }
 
-/** Sucht schrittweise lockerer, bis etwas gefunden wird. */
+const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Bewertet einen Treffer: LPs/Alben nach vorne, Singles, Promos usw. nach hinten. */
+function score(h, { title = "", catno = "" }) {
+  const f = " " + h.format.toLowerCase() + " ";
+  let s = 0;
+  if (catno && norm(h.catno) && norm(h.catno) === norm(catno)) s += 100;
+  if (h.type === "master") s += 15;
+  if (/\blp\b|album/.test(f)) s += 20;
+  if (/single/.test(f)) s -= 30;
+  if (/7"|\b7 inch|\b45 rpm/.test(f)) s -= 20;
+  if (/maxi/.test(f)) s -= 15;
+  if (/\bep\b/.test(f)) s -= 10;
+  if (/promo/.test(f)) s -= 15;
+  if (/test pressing|unofficial/.test(f)) s -= 25;
+  if (title) {
+    const t = norm(h.title.split(" - ").slice(1).join(" - ") || h.title);
+    if (t === norm(title)) s += 10;
+  }
+  return s;
+}
+
+export function rank(hits, ctx) {
+  return hits
+    .map((h, i) => ({ h, i, s: score(h, ctx) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.h);
+}
+
+/** Sucht schrittweise lockerer, bis etwas gefunden wird; Ergebnis ist sortiert. */
 export async function smartSearch({ artist = "", title = "", catno = "", barcode = "" }) {
+  const ctx = { title, catno };
   let r;
-  if (barcode) { r = await search({ barcode, vinylOnly: false }); if (r.length) return r; }
-  if (catno) { r = await search({ artist, catno }); if (r.length) return r; }
+  if (barcode) { r = await search({ barcode, vinylOnly: false }); if (r.length) return rank(r, ctx); }
+  if (catno) { r = await search({ artist, catno }); if (r.length) return rank(r, ctx); }
   if (artist || title) {
-    r = await search({ artist, title }); if (r.length) return r;
-    r = await search({ artist, title, type: "master" }); if (r.length) return r;
+    const [rel, mas] = await Promise.all([
+      search({ artist, title }),
+      search({ artist, title, type: "master" }).catch(() => []),
+    ]);
+    const seen = new Set();
+    r = [...mas, ...rel].filter((h) => !seen.has(h.type + h.id) && seen.add(h.type + h.id));
+    if (r.length) return rank(r, ctx);
   }
   const q = [artist, title, catno].filter(Boolean).join(" ");
   if (!q) return [];
-  r = await search({ q }); if (r.length) return r;
-  return search({ q, vinylOnly: false });
+  r = await search({ q }); if (r.length) return rank(r, ctx);
+  return rank(await search({ q, vinylOnly: false }), ctx);
 }
 
 export const release = (id) => get("releases/" + id);

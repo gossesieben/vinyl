@@ -146,6 +146,7 @@ function renderRecord(id) {
           ${r.labels.map((l) => `<div>Label: <a href="#catalog/label/${encodeURIComponent(l)}">${esc(l)}</a></div>`).join("")}
           ${r.catnos.length ? `<div>Katalognummer: ${esc(r.catnos.join(", "))}</div>` : ""}
         </div>
+        <button class="btn" id="other" style="margin-top:8px">Andere Ausgabe wählen</button>
         <div class="stars" aria-label="Bewertung">${[1, 2, 3, 4, 5].map((s) => `<button data-star="${s}" aria-label="${s} Sterne">${s <= (r.rating || 0) ? "★" : "☆"}</button>`).join("")}</div>
       </div>
     </div>
@@ -171,6 +172,13 @@ function renderRecord(id) {
   $("#notes").addEventListener("change", async (e) => { r.notes = e.target.value; await cat.saveRecord(r); toast("Notiz gespeichert"); });
   $$("[data-add]").forEach((b) => b.addEventListener("click", () => addToPlaylistDialog([{ r: r.id, p: r.tracks[Number(b.dataset.add)].pos }])));
   $("#addall")?.addEventListener("click", () => addToPlaylistDialog(r.tracks.map((t) => ({ r: r.id, p: t.pos }))));
+  $("#other").addEventListener("click", () => {
+    resetScan();
+    Object.assign(scan.fields, { artist: r.artist, title: r.title, catno: "", barcode: "" });
+    scan.replaceId = r.id;
+    location.hash = "#scan";
+    runSearch(false);
+  });
   $("#del").addEventListener("click", async () => {
     if (await confirmDialog("Platte löschen?", `„${r.title}“ wird aus dem Katalog und allen Playlisten entfernt.`, "Löschen")) {
       await cat.deleteRecord(r.id);
@@ -245,7 +253,7 @@ function addToPlaylistDialog(items) {
 const scan = { photo: null, photoUrl: "", fields: { artist: "", title: "", catno: "", barcode: "" }, note: "", hits: null, busy: "", error: "", saved: null };
 function resetScan() {
   if (scan.photoUrl) URL.revokeObjectURL(scan.photoUrl);
-  Object.assign(scan, { photo: null, photoUrl: "", fields: { artist: "", title: "", catno: "", barcode: "" }, note: "", hits: null, busy: "", error: "", saved: null });
+  Object.assign(scan, { photo: null, photoUrl: "", fields: { artist: "", title: "", catno: "", barcode: "" }, note: "", hits: null, busy: "", error: "", saved: null, replaceId: null });
 }
 
 function renderScan() {
@@ -280,7 +288,7 @@ function renderScan() {
   $("#search").addEventListener("click", () => runSearch(false));
   if (scan.hits && !scan.saved) {
     $("#hits").innerHTML = scan.hits.length
-      ? `<h2>Treffer – antippen zum Übernehmen</h2><p class="hint">Gibt es mehrere Pressungen, nimm die mit passender Katalognummer. „Originalausgabe“ steht für die Erstveröffentlichung.</p>
+      ? `<h2>Treffer – antippen zum Übernehmen</h2>${scan.replaceId ? `<p class="hint"><b>Ersetzt die bisherige Ausgabe</b> – Notizen, Bewertung und Foto bleiben erhalten.</p>` : ""}<p class="hint">Gibt es mehrere Pressungen, nimm die mit passender Katalognummer. „Originalausgabe“ steht für die Erstveröffentlichung.</p>
         <div class="list">${scan.hits.map((h, i) => `<button class="item" style="width:100%;background:none;border-width:0 0 1px;text-align:left" data-hit="${i}" ${scan.busy ? "disabled" : ""}>
           ${coverImg(h)}<span class="txt"><b style="white-space:normal">${esc(h.title)}</b>
           <span class="l3">${esc([h.year, h.country, h.label, h.catno].filter(Boolean).join(" · "))}</span>
@@ -329,9 +337,15 @@ async function runSearch(autoTake) {
 async function takeHit(hit) {
   scan.error = ""; scan.busy = "Lade alle Details von Discogs …"; rerenderScan();
   try {
-    const existing = hit.type === "release" ? await cat.findByDiscogsId(hit.id) : null;
-    const rec = existing || await cat.importHit(hit, scan.photo);
-    scan.saved = { id: rec.id, msg: (existing ? "Schon im Katalog: " : "Gespeichert: ") + `${rec.artist} – ${rec.title}` };
+    if (scan.replaceId) {
+      const rec = await cat.importHit(hit, null, scan.replaceId);
+      scan.replaceId = null;
+      scan.saved = { id: rec.id, msg: `Ausgabe getauscht: ${rec.artist} – ${rec.title}` };
+    } else {
+      const existing = hit.type === "release" ? await cat.findByDiscogsId(hit.id) : null;
+      const rec = existing || await cat.importHit(hit, scan.photo);
+      scan.saved = { id: rec.id, msg: (existing ? "Schon im Katalog: " : "Gespeichert: ") + `${rec.artist} – ${rec.title}` };
+    }
   } catch (err) { scan.error = err.message; }
   scan.busy = "";
   rerenderScan();
