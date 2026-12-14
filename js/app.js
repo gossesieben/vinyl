@@ -2,6 +2,7 @@
 import * as cat from "./catalog.js";
 import { smartSearch } from "./discogs.js";
 import * as claude from "./claude.js";
+import * as gh from "./github.js";
 import { settings, MODEL_OPUS, MODEL_HAIKU } from "./settings.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -69,7 +70,11 @@ function renderCatalog(facet, value) {
   if (!cat.state.records.length) {
     view.innerHTML = `<div class="empty"><p><b>Noch keine Platten im Katalog.</b></p>
       <p>Trage zuerst unter „Mehr“ deinen Discogs-Token und deinen Anthropic-API-Key ein. Dann tippe unten auf „Erfassen“ und fotografiere ein Cover.</p>
-      <p><a class="btn" href="#settings">Zu den Einstellungen</a></p></div>`;
+      <p><a class="btn" href="#settings">Zu den Einstellungen</a></p>
+      ${gh.isConfigured() ? `<p><button class="btn primary" id="ghload">Katalog von GitHub laden</button></p>` : ""}</div>`;
+    $("#ghload")?.addEventListener("click", async () => {
+      try { toast(`${await gh.restore(toast)} Platten geladen`); route(); } catch (e) { toast(e.message); }
+    });
     return;
   }
   view.innerHTML = `
@@ -195,6 +200,15 @@ function confirmDialog(title, text, okLabel) {
       <button class="btn" data-x="0">Abbrechen</button><button class="btn primary" data-x="1">${esc(okLabel)}</button></div>`);
     $$("[data-x]", d).forEach((b) => b.addEventListener("click", () => { d.close(); resolve(b.dataset.x === "1"); }));
     d.addEventListener("cancel", () => resolve(false));
+  });
+}
+
+function choiceDialog(title, text, options) {
+  return new Promise((resolve) => {
+    const d = openDialog(`<h3>${esc(title)}</h3><p>${esc(text)}</p><div class="row" style="justify-content:flex-end">
+      ${options.map(([v, l], i) => `<button class="btn ${i === options.length - 1 ? "primary" : ""}" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div>`);
+    $$("[data-v]", d).forEach((b) => b.addEventListener("click", () => { d.close(); resolve(b.dataset.v); }));
+    d.addEventListener("cancel", () => resolve(null));
   });
 }
 
@@ -514,8 +528,20 @@ async function renderSettings() {
     <label class="switch"><span><b>Schnellmodus</b><br><span class="hint">Bei sicherer Erkennung wird der beste Treffer sofort gespeichert – ideal zum Durcharbeiten vieler Platten.</span></span>
       <input type="checkbox" id="s-quick" ${settings.quickMode ? "checked" : ""}></label>
 
-    <h2>Sicherung</h2>
-    <p class="hint">Der Katalog liegt nur in diesem Browser auf diesem Handy. Speichere regelmäßig ein Backup, z. B. in Google Drive. Letztes Backup: ${esc(last)}.</p>
+    <h2>Katalog auf GitHub speichern</h2>
+    <p class="hint">Jede Änderung wird automatisch in dein privates GitHub-Repository gesichert. Dort sind auch alle früheren Stände abrufbar, und du kannst den Katalog auf jedem Gerät laden.</p>
+    <label class="field" for="s-ghrepo">Repository (privat!)</label>
+    <input type="text" id="s-ghrepo" value="${esc(settings.ghRepo)}" placeholder="benutzer/repository" autocomplete="off" autocapitalize="off">
+    <label class="field" for="s-ghtoken">GitHub-Token (Fine-grained, Contents: Read and write)</label>
+    <input type="password" id="s-ghtoken" value="${esc(settings.ghToken)}" placeholder="github_pat_…" autocomplete="off">
+    <p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Token auf GitHub erstellen</a></p>
+    <div class="row"><button class="btn primary" id="gh-connect">Verbinden</button>
+      <button class="btn" id="gh-sync" ${gh.isConfigured() ? "" : "disabled"}>Jetzt sichern</button>
+      <button class="btn" id="gh-load" ${gh.isConfigured() ? "" : "disabled"}>Von GitHub laden</button></div>
+    <p class="hint" id="gh-status"></p>
+
+    <h2>Sicherung als Datei</h2>
+    <p class="hint">Zusätzlich kannst du eine Sicherungsdatei speichern, z. B. in Google Drive. Letzte Datei-Sicherung: ${esc(last)}.</p>
     <div class="row">
       <button class="btn primary" id="b-json">Backup speichern</button>
       <button class="btn" id="b-photos">Backup mit Fotos</button>
@@ -540,6 +566,44 @@ async function renderSettings() {
     if (!file) return;
     if (!(await confirmDialog("Backup laden?", "Der aktuelle Katalog und alle Playlisten werden durch das Backup ersetzt.", "Ersetzen"))) return;
     try { toast(`${await cat.restoreJson(await file.text())} Platten geladen`); renderSettings(); } catch (err) { toast(err.message); }
+  });
+  const showGh = () => {
+    const el = $("#gh-status");
+    if (!el) return;
+    const lastGh = settings.ghLastSync ? new Date(settings.ghLastSync).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "noch nie";
+    el.textContent = !gh.isConfigured() ? "Nicht verbunden." :
+      `${gh.status.message || "Verbunden."} Letzte Sicherung: ${lastGh}.`;
+    el.classList.toggle("err", gh.status.state === "error");
+  };
+  showGh();
+  gh.onStatus(showGh);
+  $("#gh-connect").addEventListener("click", async () => {
+    settings.ghRepo = $("#s-ghrepo").value;
+    settings.ghToken = $("#s-ghtoken").value;
+    $("#s-ghrepo").value = settings.ghRepo;
+    if (!gh.isConfigured()) return toast("Bitte Repository und Token eintragen.");
+    $("#gh-status").textContent = "Prüfe Verbindung …";
+    try {
+      const info = await gh.check();
+      if (!info.private && !(await confirmDialog("Repository ist öffentlich",
+        "Dieses Repository kann jeder sehen. Für deinen Katalog besser ein privates Repository verwenden. Trotzdem fortfahren?", "Fortfahren"))) return;
+      if (info.hasCatalog) {
+        const choice = cat.state.records.length
+          ? await choiceDialog("Auf GitHub liegt schon ein Katalog", "Welcher Stand soll gelten?",
+            [["", "Abbrechen"], ["up", "Den vom Handy hochladen"], ["down", "Den von GitHub laden"]])
+          : "down";
+        if (choice === "down") { toast(`${await gh.restore(toast)} Platten geladen`); return renderSettings(); }
+        if (choice !== "up") return;
+      }
+      settings.ghHashes = {}; settings.ghPhotos = [];
+      await gh.syncNow();
+      renderSettings();
+    } catch (e) { $("#gh-status").textContent = e.message; $("#gh-status").classList.add("err"); }
+  });
+  $("#gh-sync").addEventListener("click", () => gh.syncNow());
+  $("#gh-load").addEventListener("click", async () => {
+    if (!(await confirmDialog("Von GitHub laden?", "Der Katalog auf diesem Gerät wird durch den Stand auf GitHub ersetzt.", "Laden"))) return;
+    try { toast(`${await gh.restore(toast)} Platten geladen`); renderSettings(); } catch (e) { toast(e.message); }
   });
   if (navigator.storage?.persisted) {
     const ok = await navigator.storage.persisted();
@@ -569,10 +633,14 @@ function route() {
 }
 
 window.addEventListener("hashchange", route);
+cat.onChange(() => gh.schedule());
+gh.onStatus((st) => { if (st.state === "error") toast("GitHub-Sicherung: " + st.message); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && gh.status.state === "pending") gh.syncNow(); });
 (async () => {
   try {
     await cat.load();
     route();
+    if (gh.isConfigured() && cat.state.records.length) gh.schedule(3000); // nicht gesicherte Änderungen nachholen
   } catch (e) {
     view.innerHTML = `<p class="empty err">Der Speicher des Browsers ist nicht verfügbar: ${esc(e.message)}</p>`;
   }

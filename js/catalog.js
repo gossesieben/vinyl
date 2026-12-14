@@ -4,6 +4,9 @@ import * as discogs from "./discogs.js";
 import * as claude from "./claude.js";
 
 export const state = { records: [], playlists: [], loaded: false };
+const changeListeners = new Set();
+export const onChange = (fn) => changeListeners.add(fn);
+const changed = () => changeListeners.forEach((fn) => fn());
 const byId = new Map();
 
 export async function load() {
@@ -179,6 +182,7 @@ export async function importRelease(releaseId, photoBlob, existingId, knownOrigi
   if (old) state.records = state.records.map((x) => (x.id === id ? rec : x));
   else state.records.push(rec);
   index(rec);
+  changed();
   return rec;
 }
 
@@ -186,6 +190,7 @@ export async function saveRecord(rec) {
   const { _search, ...plain } = rec;
   await db.put("records", plain);
   index(rec);
+  changed();
 }
 
 export async function deleteRecord(id) {
@@ -198,9 +203,11 @@ export async function deleteRecord(id) {
     p.items = p.items.filter((i) => i.r !== id);
     if (p.items.length !== before) await db.put("playlists", p);
   }
+  changed();
 }
 
 const photoUrls = new Map();
+export function forgetPhotos() { photoUrls.forEach((u) => u && URL.revokeObjectURL(u)); photoUrls.clear(); }
 export async function photoUrl(id) {
   if (photoUrls.has(id)) return photoUrls.get(id);
   const b = await db.get("photos", id);
@@ -217,14 +224,16 @@ export async function createPlaylist(name, description = "", kind = "manuell", i
   const p = { name, description, kind, createdAt: Date.now(), items };
   p.id = await db.put("playlists", p);
   state.playlists.unshift(p);
+  changed();
   return p;
 }
 
-export async function savePlaylist(p) { await db.put("playlists", p); }
+export async function savePlaylist(p) { await db.put("playlists", p); changed(); }
 
 export async function deletePlaylist(id) {
   await db.del("playlists", id);
   state.playlists = state.playlists.filter((p) => p.id !== id);
+  changed();
 }
 
 export async function addToPlaylist(p, items) {
@@ -355,6 +364,7 @@ export async function restoreJson(text) {
   }
   photoUrls.clear();
   await load();
+  changed();
   return b.records.length;
 }
 

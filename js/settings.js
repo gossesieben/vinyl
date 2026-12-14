@@ -17,3 +17,13 @@ export const settings = {
   get lastBackup() { return Number(get("lastBackup", "0")); },
   set lastBackup(v) { set("lastBackup", String(v)); },
 };
+
+// GitHub-Speicher
+const json = (k, d) => { try { return JSON.parse(get(k, "")) ?? d; } catch { return d; } };
+Object.defineProperties(settings, {
+  ghToken: { get: () => get("ghToken", ""), set: (v) => set("ghToken", v.trim()) },
+  ghRepo: { get: () => get("ghRepo", ""), set: (v) => set("ghRepo", v.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "")) },
+  ghLastSync: { get: () => Number(get("ghLastSync", "0")), set: (v) => set("ghLastSync", String(v)) },
+  ghHashes: { get: () => json("ghHashes", {}), set: (v) => set("ghHashes", JSON.stringify(v)) },
+  ghPhotos: { get: () => json("ghPhotos", []), set: (v) => set("ghPhotos", JSON.stringify(v)) },
+});
