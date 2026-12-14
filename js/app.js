@@ -4,6 +4,7 @@ import { smartSearch, parseLink, versions } from "./discogs.js";
 import * as claude from "./claude.js";
 import * as gh from "./github.js";
 import { settings, MODEL_OPUS, MODEL_HAIKU } from "./settings.js";
+const APP_VERSION = "2026-12-14c";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -589,7 +590,18 @@ async function renderSettings() {
       <label class="btn filebtn">Backup laden<input type="file" id="b-load" accept="application/json,.json"></label>
     </div>
     <p><button class="btn" id="b-csv">Als Tabelle (CSV) exportieren</button></p>
-    <p class="hint" id="persist"></p>`;
+    <p class="hint" id="persist"></p>
+    <h2>App</h2>
+    <p class="hint">Version ${APP_VERSION}. Fehlt etwas Neues? Dann hier die neueste Version laden – deine Daten bleiben erhalten.</p>
+    <p><button class="btn" id="b-update">App aktualisieren</button></p>`;
+  $("#b-update").addEventListener("click", async () => {
+    toast("Lade neueste Version …");
+    try {
+      if ("serviceWorker" in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+      if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    } catch {}
+    location.replace(location.pathname + "?v=" + Date.now() + "#settings");
+  });
   $("#s-discogs").addEventListener("change", (e) => { settings.discogsToken = e.target.value; toast("Gespeichert"); });
   $("#s-key").addEventListener("change", (e) => { settings.anthropicKey = e.target.value; toast("Gespeichert"); });
   $$("[name=model]").forEach((r) => r.addEventListener("change", () => (settings.model = r.value)));
