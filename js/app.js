@@ -4,7 +4,7 @@ import { smartSearch, parseLink, versions } from "./discogs.js";
 import * as claude from "./claude.js";
 import * as gh from "./github.js";
 import { settings, MODEL_OPUS, MODEL_HAIKU } from "./settings.js";
-const APP_VERSION = "2026-12-14d";
+const APP_VERSION = "2026-12-14e";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -74,7 +74,7 @@ const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 
 function indexBar(list, sort, jump) {
   document.getElementById("azbar")?.remove();
-  if (!["artist", "title", "year"].includes(sort) || list.length < 12) { view.classList.remove("withbar"); return; }
+  if (!["artist", "title", "year"].includes(sort) || !list.length) { view.classList.remove("withbar"); return; }
   const first = new Map();
   list.forEach((r, i) => { const k = jumpKey(r, sort); if (!first.has(k)) first.set(k, i); });
   const keys = sort === "year" ? [...first.keys()] : LETTERS;
