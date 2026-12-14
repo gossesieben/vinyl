@@ -4,7 +4,7 @@ import { smartSearch, parseLink, versions } from "./discogs.js";
 import * as claude from "./claude.js";
 import * as gh from "./github.js";
 import { settings, MODEL_OPUS, MODEL_HAIKU } from "./settings.js";
-const APP_VERSION = "2026-12-14c";
+const APP_VERSION = "2026-12-14d";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -64,6 +64,46 @@ function recordItem(r) {
   return `<a class="item" href="#record/${r.id}">${coverImg(r)}<span class="txt"><b>${esc(r.title)}</b><span class="l2">${esc(r.artist)}</span><span class="l3">${esc(l3)}</span></span></a>`;
 }
 
+// Sprungmarke einer Platte für die Leiste am Rand: Anfangsbuchstabe bzw. Jahrzehnt
+function jumpKey(r, sort) {
+  if (sort === "year") { const y = cat.displayYear(r); return y ? `'${String(Math.floor(y / 10) * 10).slice(2)}` : "?"; }
+  const c = (sort === "title" ? r.title : r.artist).toLowerCase().replace(/^the /, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").charAt(0).toUpperCase();
+  return c >= "A" && c <= "Z" ? c : "#";
+}
+const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+
+function indexBar(list, sort, jump) {
+  document.getElementById("azbar")?.remove();
+  if (!["artist", "title", "year"].includes(sort) || list.length < 12) { view.classList.remove("withbar"); return; }
+  const first = new Map();
+  list.forEach((r, i) => { const k = jumpKey(r, sort); if (!first.has(k)) first.set(k, i); });
+  const keys = sort === "year" ? [...first.keys()] : LETTERS;
+  const bar = document.createElement("div");
+  bar.id = "azbar";
+  bar.setAttribute("aria-label", "Schnell springen");
+  bar.innerHTML = keys.map((k) => `<span data-k="${esc(k)}" class="${first.has(k) ? "" : "off"}">${esc(k)}</span>`).join("") + `<b id="azbubble" hidden></b>`;
+  view.appendChild(bar);
+  view.classList.add("withbar");
+  const bubble = $("#azbubble");
+  let last = null, hideT;
+  const go = (k) => {
+    if (!k || k === last) return;
+    last = k;
+    // Fehlender Buchstabe: zum nächsten vorhandenen springen (wie beim iPhone)
+    let i = keys.indexOf(k), idx;
+    while (i < keys.length && idx === undefined) idx = first.get(keys[i++]);
+    if (idx === undefined) idx = list.length - 1;
+    bubble.textContent = k; bubble.hidden = false;
+    clearTimeout(hideT); hideT = setTimeout(() => (bubble.hidden = true), 700);
+    if (navigator.vibrate) try { navigator.vibrate(5); } catch {}
+    jump(idx);
+  };
+  const at = (e) => { const el = document.elementFromPoint(e.clientX, e.clientY); return el?.dataset?.k; };
+  bar.addEventListener("pointerdown", (e) => { e.preventDefault(); last = null; bar.setPointerCapture?.(e.pointerId); go(at(e)); });
+  bar.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType === "touch") go(at(e)); });
+  bar.addEventListener("pointerup", () => (last = null));
+}
+
 function renderCatalog(facet, value) {
   const f = facet && cat.FACETS[facet];
   const list = cat.filterRecords({ query: catalogState.query, facet: f ? facet : null, value, sort: catalogState.sort });
@@ -91,6 +131,13 @@ function renderCatalog(facet, value) {
       (l.length > catalogState.shown ? `<p style="text-align:center"><button class="btn" id="more">Weitere ${Math.min(150, l.length - catalogState.shown)} anzeigen</button></p>` : "");
     $("#more")?.addEventListener("click", () => { catalogState.shown += 150; draw(); });
     fillPhotos();
+    indexBar(l, catalogState.sort, (idx) => {
+      if (idx >= catalogState.shown) { catalogState.shown = Math.ceil((idx + 1) / 150) * 150; draw(); }
+      const el = $$("#results .list .item")[idx];
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY - $("#top").offsetHeight - 4;
+      window.scrollTo(0, Math.max(0, top));
+    });
   };
   $("#q").addEventListener("input", (e) => { catalogState.query = e.target.value; catalogState.shown = 150; draw(); });
   $$("[data-sort]").forEach((b) => b.addEventListener("click", () => {
@@ -671,6 +718,7 @@ function route() {
   const tab = { record: "catalog", playlist: "playlists", "new-ai": "playlists", "new-rules": "playlists" }[name] || name;
   $$("#tabs a").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
   window.scrollTo(0, 0);
+  view.classList.remove("withbar");
   switch (name) {
     case "catalog": return renderCatalog(a, b && decodeURIComponent(b));
     case "browse": return renderBrowse();

@@ -110,3 +110,14 @@ dialog h3 { margin: 0 0 10px; }
 dialog .list { max-height: 45vh; overflow-y: auto; }
 details { margin: 12px 0; }
 details summary { cursor: pointer; padding: 8px 0; }
+
+/* Buchstabenleiste am rechten Rand */
+#azbar { position: fixed; right: 0; top: calc(66px + env(safe-area-inset-top)); bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 6px); width: 26px; z-index: 4; display: flex; flex-direction: column;
+  justify-content: space-evenly; align-items: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+#azbar span { font-size: 11px; font-weight: 600; line-height: 1; color: var(--accent); padding: 0 6px; }
+#azbar span.off { color: var(--dim); opacity: .5; }
+#azbubble { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); width: 84px; height: 84px; border-radius: 18px;
+  display: grid; place-items: center; font-size: 40px; background: rgba(40, 34, 28, .92); color: var(--accent); pointer-events: none; }
+#azbubble[hidden] { display: none; }
+main.withbar { padding-right: 30px; }
+@media (min-width: 820px) { #azbar { right: calc(50% - 400px); } }
