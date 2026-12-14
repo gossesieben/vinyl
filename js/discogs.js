@@ -25,9 +25,9 @@ async function get(path, params = {}) {
   }
 }
 
-export async function search({ artist, title, catno, barcode, q, vinylOnly = true, type = "release" }) {
+export async function search({ artist, title, catno, barcode, q, year, vinylOnly = true, type = "release" }) {
   const data = await get("database/search", {
-    type, per_page: "50", artist, release_title: title, catno, barcode, q,
+    type, per_page: "50", artist, release_title: title, catno, barcode, q, year: type === "release" ? year : "",
     format: vinylOnly ? "Vinyl" : "",
   });
   return (data.results || []).map((o) => ({
@@ -46,10 +46,11 @@ export async function search({ artist, title, catno, barcode, q, vinylOnly = tru
 const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** Bewertet einen Treffer: LPs/Alben nach vorne, Singles, Promos usw. nach hinten. */
-function score(h, { title = "", catno = "" }) {
+function score(h, { title = "", catno = "", year = "" }) {
   const f = " " + h.format.toLowerCase() + " ";
   let s = 0;
   if (catno && norm(h.catno) && norm(h.catno) === norm(catno)) s += 100;
+  if (year && String(h.year) === String(year)) s += 40;
   if (h.type === "master") s += 15;
   if (/\blp\b|album/.test(f)) s += 20;
   if (/single/.test(f)) s -= 30;
@@ -73,16 +74,16 @@ export function rank(hits, ctx) {
 }
 
 /** Sucht schrittweise lockerer, bis etwas gefunden wird; Ergebnis ist sortiert. */
-export async function smartSearch({ artist = "", title = "", catno = "", barcode = "" }) {
-  const ctx = { title, catno };
+export async function smartSearch({ artist = "", title = "", catno = "", barcode = "", year = "" }) {
+  const ctx = { title, catno, year };
   let r;
   if (barcode) { r = await search({ barcode, vinylOnly: false }); if (r.length) return rank(r, ctx); }
-  if (catno) { r = await search({ artist, catno }); if (r.length) return rank(r, ctx); }
+  if (catno) { r = await search({ artist, catno, year }); if (r.length) return rank(r, ctx); }
   if (artist || title) {
     const [rel, mas, loose] = await Promise.all([
-      search({ artist, title }),
+      search({ artist, title, year }),
       search({ artist, title, type: "master" }).catch(() => []),
-      search({ q: [artist, title].filter(Boolean).join(" ") }).catch(() => []),
+      search({ q: [artist, title].filter(Boolean).join(" "), year }).catch(() => []),
     ]);
     const seen = new Set();
     r = [...mas, ...rel, ...loose].filter((h) => !seen.has(h.type + h.id) && seen.add(h.type + h.id));
@@ -100,6 +101,20 @@ export function parseLink(text) {
   let m = t.match(/\/(master|release)s?\/(\d+)/i) || t.match(/^\[?([mr])(\d+)\]?$/i) || t.match(/^()(\d+)$/);
   if (!m) return null;
   return { type: /^m/i.test(m[1]) ? "master" : "release", id: Number(m[2]) };
+}
+
+/** Alle Vinyl-Pressungen eines Albums (Master), optional nur aus einem Jahr. */
+export async function versions(masterId, { year = "" } = {}) {
+  const out = [];
+  for (let page = 1; page <= 5; page++) {
+    const d = await get(`masters/${masterId}/versions`, { format: "Vinyl", released: year, per_page: "100", page: String(page), sort: "released", sort_order: "asc" });
+    (d.versions || []).forEach((v) => out.push({
+      id: v.id, type: "release", title: v.title || "", year: v.released || "", country: v.country || "",
+      label: v.label || "", catno: v.catno || "", format: v.format || "", thumb: v.thumb || "",
+    }));
+    if (!d.pagination || page >= d.pagination.pages) break;
+  }
+  return out;
 }
 
 export const release = (id) => get("releases/" + id);

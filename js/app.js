@@ -1,6 +1,6 @@
 // Oberfläche: einfache Seitensteuerung über den Teil der Adresse nach "#".
 import * as cat from "./catalog.js";
-import { smartSearch, parseLink } from "./discogs.js";
+import { smartSearch, parseLink, versions } from "./discogs.js";
 import * as claude from "./claude.js";
 import * as gh from "./github.js";
 import { settings, MODEL_OPUS, MODEL_HAIKU } from "./settings.js";
@@ -174,7 +174,7 @@ function renderRecord(id) {
   $("#addall")?.addEventListener("click", () => addToPlaylistDialog(r.tracks.map((t) => ({ r: r.id, p: t.pos }))));
   $("#other").addEventListener("click", () => {
     resetScan();
-    Object.assign(scan.fields, { artist: r.artist.replace(/\s*\(\d+\)$/, ""), title: r.title.replace(/\s*[([].*?[)\]]\s*/g, " ").trim() || r.title, catno: "", barcode: "" });
+    Object.assign(scan.fields, { artist: r.artist.replace(/\s*\(\d+\)$/, ""), title: r.title.replace(/\s*[([].*?[)\]]\s*/g, " ").trim() || r.title, catno: "", barcode: "", year: "" });
     scan.replaceId = r.id;
     location.hash = "#scan";
     runSearch(false);
@@ -250,10 +250,10 @@ function addToPlaylistDialog(items) {
 }
 
 // ============ Erfassen ============
-const scan = { photo: null, photoUrl: "", fields: { artist: "", title: "", catno: "", barcode: "" }, note: "", hits: null, busy: "", error: "", saved: null };
+const scan = { photo: null, photoUrl: "", fields: { artist: "", title: "", catno: "", barcode: "", year: "" }, note: "", hits: null, busy: "", error: "", saved: null };
 function resetScan() {
   if (scan.photoUrl) URL.revokeObjectURL(scan.photoUrl);
-  Object.assign(scan, { photo: null, photoUrl: "", fields: { artist: "", title: "", catno: "", barcode: "" }, note: "", hits: null, busy: "", error: "", saved: null, replaceId: null });
+  Object.assign(scan, { photo: null, photoUrl: "", fields: { artist: "", title: "", catno: "", barcode: "", year: "" }, note: "", hits: null, busy: "", error: "", saved: null, replaceId: null });
 }
 
 function renderScan() {
@@ -279,7 +279,9 @@ function renderScan() {
     <label class="field" for="f-artist">Interpret</label><input type="text" id="f-artist" value="${esc(f.artist)}">
     <label class="field" for="f-title">Albumtitel</label><input type="text" id="f-title" value="${esc(f.title)}">
     <div class="row"><div class="grow"><label class="field" for="f-catno">Katalognummer</label><input type="text" id="f-catno" value="${esc(f.catno)}"></div>
-      <div class="grow"><label class="field" for="f-barcode">Barcode</label><input type="text" id="f-barcode" inputmode="numeric" value="${esc(f.barcode)}"></div></div>
+      <div class="grow"><label class="field" for="f-barcode">Barcode</label><input type="text" id="f-barcode" inputmode="numeric" value="${esc(f.barcode)}"></div>
+      <div style="width:84px"><label class="field" for="f-year">Jahr</label><input type="text" id="f-year" inputmode="numeric" maxlength="4" placeholder="2009" value="${esc(f.year)}"></div></div>
+    <p class="hint">Jahr nur bei Nachpressungen eintragen – das Jahr, das auf deiner Platte steht.</p>
     <p><button class="btn" id="search" ${scan.busy ? "disabled" : ""}>${ICON.search} Bei Discogs suchen</button></p>
     ${scan.replaceId && !scan.saved ? `<div class="card"><b>Ausgabe tauschen</b><p class="hint">Notizen, Bewertung und Foto bleiben erhalten. Richtige Platte nicht dabei? Albumtitel oben anpassen oder die Katalognummer vom Plattenrücken eintragen und neu suchen – oder die Platte auf discogs.com suchen und den Link hier einfügen.</p></div>` : ""}
     <div id="hits"></div>
@@ -302,9 +304,11 @@ function renderScan() {
         <div class="list">${scan.hits.map((h, i) => `<button class="item" style="width:100%;background:none;border-width:0 0 1px;text-align:left" data-hit="${i}" ${scan.busy ? "disabled" : ""}>
           ${coverImg(h)}<span class="txt"><b style="white-space:normal">${esc(h.title)}</b>
           <span class="l3">${esc([h.year, h.country, h.label, h.catno].filter(Boolean).join(" · "))}</span>
-          <span class="l3">${esc((h.type === "master" ? "Originalausgabe · " : "") + h.format)}</span></span></button>`).join("")}</div>`
+          <span class="l3">${esc((h.type === "master" ? "Originalausgabe · " : "") + h.format)}</span></span></button>
+          ${h.type === "master" ? `<button class="btn" data-vers="${h.id}" style="margin:6px 0 10px" ${scan.busy ? "disabled" : ""}>Alle Pressungen dieses Albums${scan.fields.year.trim() ? " aus " + esc(scan.fields.year.trim()) : ""} zeigen</button>` : ""}`).join("")}</div>`
       : `<p class="hint">Nichts gefunden – Angaben anpassen und erneut suchen.</p>`;
     $$("[data-hit]").forEach((b) => b.addEventListener("click", () => takeHit(scan.hits[Number(b.dataset.hit)])));
+    $$("[data-vers]").forEach((b) => b.addEventListener("click", () => showVersions(Number(b.dataset.vers))));
   }
 }
 const rerenderScan = () => { if (location.hash.startsWith("#scan")) renderScan(); };
@@ -337,11 +341,24 @@ async function runSearch(autoTake) {
   if (!Object.values(f).some((v) => v.trim())) { scan.error = "Bitte zuerst Interpret oder Titel eintragen."; return rerenderScan(); }
   scan.error = ""; scan.busy = "Suche bei Discogs …"; rerenderScan();
   try {
-    scan.hits = await smartSearch({ artist: f.artist.trim(), title: f.title.trim(), catno: f.catno.trim(), barcode: f.barcode.trim() });
+    scan.hits = await smartSearch({ artist: f.artist.trim(), title: f.title.trim(), catno: f.catno.trim(), barcode: f.barcode.trim(), year: f.year.trim() });
     scan.busy = "";
     if (autoTake && settings.quickMode && scan.hits.length) return takeHit(scan.hits[0]);
   } catch (err) { scan.busy = ""; scan.error = err.message; }
   rerenderScan();
+}
+
+async function showVersions(masterId) {
+  const year = scan.fields.year.trim();
+  scan.error = ""; scan.busy = "Lade alle Pressungen …"; rerenderScan();
+  try {
+    const list = await versions(masterId, { year });
+    scan.hits = list;
+    if (!list.length) scan.error = year ? `Keine Vinyl-Pressung aus ${year} gefunden – Jahr leeren und nochmal versuchen.` : "Keine Vinyl-Pressungen gefunden.";
+  } catch (err) { scan.error = err.message; }
+  scan.busy = "";
+  rerenderScan();
+  document.getElementById("hits")?.scrollIntoView();
 }
 
 async function takeHit(hit) {
