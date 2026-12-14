@@ -132,7 +132,7 @@ function renderRecord(id) {
   });
   const total = r.tracks.reduce((s, t) => s + (t.dur || 0), 0);
   const people = {};
-  r.credits.forEach((c) => (people[c.name] ||= []).push(c.role + (c.tracks ? ` (${c.tracks})` : "")));
+  r.credits.forEach((c) => (people[c.name] = people[c.name] || []).push(c.role + (c.tracks ? ` (${c.tracks})` : "")));
   view.innerHTML = `
     <div class="detail">
       ${coverImg(r, "big")}

@@ -66,14 +66,33 @@ export function facetCounts(facet) {
 
 /** Verkleinert ein Foto (berücksichtigt die Ausrichtung) und liefert ein JPEG-Blob. */
 export async function shrinkPhoto(file, maxSide) {
-  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const img = await decodeImage(file);
+  const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
+  const scale = Math.min(1, maxSide / Math.max(w, h));
   const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * scale);
-  c.height = Math.round(bmp.height * scale);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  bmp.close?.();
+  c.width = Math.round(w * scale);
+  c.height = Math.round(h * scale);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  img.close?.();
+  if (img.src) URL.revokeObjectURL(img.src);
   return new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+}
+
+/** Liest ein Foto richtig gedreht ein – mit Ausweichwegen für ältere Chrome-Versionen. */
+async function decodeImage(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {}
+  // Älteres Chrome: ein <img> beachtet die Ausrichtung des Fotos (EXIF) von selbst.
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  try {
+    await img.decode();
+    return img;
+  } catch {
+    URL.revokeObjectURL(img.src);
+    return createImageBitmap(file);
+  }
 }
 
 export async function blobToBase64(blob) {
@@ -255,8 +274,9 @@ export function resolveItems(p) {
 export function blocksOf(items) {
   const out = [];
   items.forEach((it) => {
-    const last = out.at(-1)?.at(-1);
-    if (last && last.r === it.r && last.side === it.side) out.at(-1).push(it); else out.push([it]);
+    const lastBlock = out[out.length - 1];
+    const last = lastBlock && lastBlock[lastBlock.length - 1];
+    if (last && last.r === it.r && last.side === it.side) lastBlock.push(it); else out.push([it]);
   });
   return out;
 }
@@ -290,7 +310,7 @@ export async function generateRulePlaylist(rules) {
     if (total >= target) break;
     if (!r.tracks.length) continue;
     const sides = Object.values(Object.groupBy ? Object.groupBy(r.tracks, (t) => sideOf(t.pos))
-      : r.tracks.reduce((m, t) => ((m[sideOf(t.pos)] ||= []).push(t), m), {}));
+      : r.tracks.reduce((m, t) => ((m[sideOf(t.pos)] = m[sideOf(t.pos)] || []).push(t), m), {}));
     const side = sides[Math.floor(Math.random() * sides.length)];
     const start = Math.floor(Math.random() * Math.max(1, side.length - rules.perRecord + 1));
     for (const t of side.slice(start, start + rules.perRecord)) {
