@@ -19,14 +19,16 @@ function allowedOrigins() {
 
 function originAllowed(request) {
   const origin = request.headers.get("Origin");
-  return !origin || allowedOrigins().includes(origin);
+  if (!origin || allowedOrigins().includes(origin)) return true;
+  const host = request.headers.get("Host");
+  return !!host && origin === `https://${host}`;
 }
 
 function corsHeaders(request) {
   const origin = request.headers.get("Origin");
   const origins = allowedOrigins();
   return {
-    "Access-Control-Allow-Origin": origin && origins.includes(origin) ? origin : (origins[0] || DEFAULT_ORIGIN),
+    "Access-Control-Allow-Origin": origin && originAllowed(request) ? origin : (origins[0] || DEFAULT_ORIGIN),
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Vinyl-Key",
     "Access-Control-Max-Age": "86400",

@@ -5,8 +5,9 @@ import handler from "../api/mistral.js";
 const ORIGIN = "https://gossesieben.github.io";
 const APP_KEY = "test-app-key";
 
-function request(body, { method = "POST", key = APP_KEY, origin = ORIGIN } = {}) {
+function request(body, { method = "POST", key = APP_KEY, origin = ORIGIN, host = "example.vercel.app" } = {}) {
   const headers = new Headers();
+  if (host) headers.set("Host", host);
   if (origin) headers.set("Origin", origin);
   if (key) headers.set("X-Vinyl-Key", key);
   if (method === "POST") headers.set("Content-Type", "application/json");
@@ -46,6 +47,14 @@ test("OPTIONS erlaubt die GitHub-Pages-Herkunft", async () => {
 test("eine nicht freigeschaltete Herkunft wird abgelehnt", async () => {
   const response = await handler.fetch(request(null, { method: "OPTIONS", key: null, origin: "https://example.com" }));
   assert.equal(response.status, 403);
+});
+
+test("die eigene Vercel-Adresse wird für die Testversion akzeptiert", async () => {
+  const response = await handler.fetch(request(null, {
+    method: "OPTIONS", key: null, origin: "https://example.vercel.app",
+  }));
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://example.vercel.app");
 });
 
 test("ein falscher App-Schlüssel wird ohne Mistral-Aufruf abgelehnt", async () => {
