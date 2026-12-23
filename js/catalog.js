@@ -1,7 +1,7 @@
 // Katalog-Logik: Import von Discogs, Suche, Struktur, Playlisten, Backup.
 import { db } from "./db.js";
 import * as discogs from "./discogs.js";
-import * as claude from "./claude.js";
+import * as mistral from "./mistral.js";
 
 export const state = { records: [], playlists: [], loaded: false };
 const changeListeners = new Set();
@@ -104,7 +104,7 @@ export async function blobToBase64(blob) {
 
 export async function recognize(file) {
   const big = await shrinkPhoto(file, 1024);
-  return claude.recognizeCover(await blobToBase64(big));
+  return mistral.recognizeCover(await blobToBase64(big));
 }
 
 // ---------------- Discogs-Import ----------------
@@ -327,25 +327,25 @@ export async function generateRulePlaylist(rules) {
 
 export async function generateAiPlaylist(occasion, minutes, progress) {
   if (!state.records.length) throw new Error("Der Katalog ist noch leer.");
-  progress(`Claude sucht passende Platten aus ${state.records.length} …`);
+  progress(`Mistral sucht passende Platten aus ${state.records.length} …`);
   const lines = state.records.map((r) =>
     [r.id, r.artist, r.title, displayYear(r) || "", r.genres.join(", "), r.styles.join(", ")].join(" | ")).join("\n");
-  const ids = [...new Set(await claude.pickRecords(occasion, minutes, lines))].filter((id) => getRecord(id));
-  if (!ids.length) throw new Error("Claude hat keine passenden Platten gefunden.");
-  progress(`Claude stellt Songs aus ${ids.length} Platten zusammen …`);
+  const ids = [...new Set(await mistral.pickRecords(occasion, minutes, lines))].filter((id) => getRecord(id));
+  if (!ids.length) throw new Error("Mistral hat keine passenden Platten gefunden.");
+  progress(`Mistral stellt Songs aus ${ids.length} Platten zusammen …`);
   const songLines = [];
   ids.forEach((id) => {
     const r = getRecord(id);
     r.tracks.forEach((t) => songLines.push(
       [`${r.id}:${t.pos}`, t.artists || r.artist, r.title, t.pos, t.title, fmtDur(t.dur)].join(" | ")));
   });
-  const res = await claude.pickTracks(occasion, minutes, songLines.join("\n"));
+  const res = await mistral.pickTracks(occasion, minutes, songLines.join("\n"));
   const valid = new Set(songLines.map((l) => l.split(" | ")[0]));
   const items = [...new Set(res.song_ids || [])].filter((s) => valid.has(s)).map((s) => {
     const i = s.indexOf(":");
     return { r: Number(s.slice(0, i)), p: s.slice(i + 1) };
   });
-  if (!items.length) throw new Error("Claude hat keine Songs ausgewählt.");
+  if (!items.length) throw new Error("Mistral hat keine Songs ausgewählt.");
   return createPlaylist(res.name || occasion.slice(0, 40), res.description || occasion, "ki", items);
 }
 

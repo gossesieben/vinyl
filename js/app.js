@@ -1,10 +1,10 @@
 // Oberfläche: einfache Seitensteuerung über den Teil der Adresse nach "#".
 import * as cat from "./catalog.js";
 import { smartSearch, parseLink, versions } from "./discogs.js";
-import * as claude from "./claude.js";
+import * as mistral from "./mistral.js";
 import * as gh from "./github.js";
-import { settings, MODEL_OPUS, MODEL_HAIKU } from "./settings.js";
-const APP_VERSION = "2026-12-14e";
+import { settings, MODEL_LARGE, MODEL_SMALL } from "./settings.js";
+const APP_VERSION = "2026-12-23a";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -110,7 +110,7 @@ function renderCatalog(facet, value) {
   header(f ? `${f.label}: ${value}` : "Vinyl-Katalog", { sub: `${list.length} von ${cat.state.records.length} Platten`, back: !!f });
   if (!cat.state.records.length) {
     view.innerHTML = `<div class="empty"><p><b>Noch keine Platten im Katalog.</b></p>
-      <p>Trage zuerst unter „Mehr“ deinen Discogs-Token und deinen Anthropic-API-Key ein. Dann tippe unten auf „Erfassen“ und fotografiere ein Cover.</p>
+      <p>Trage zuerst unter „Mehr“ deinen Discogs-Token und deinen Mistral-Zugang ein. Dann tippe unten auf „Erfassen“ und fotografiere ein Cover.</p>
       <p><a class="btn" href="#settings">Zu den Einstellungen</a></p>
       ${gh.isConfigured() ? `<p><button class="btn primary" id="ghload">Katalog von GitHub laden</button></p>` : ""}</div>`;
     $("#ghload")?.addEventListener("click", async () => {
@@ -307,7 +307,7 @@ function resetScan() {
 function renderScan() {
   header("Platte erfassen", { sub: `${cat.state.records.length} Platten im Katalog` });
   const f = scan.fields;
-  const missing = [!settings.discogsToken && "Discogs-Token", !claude.isConfigured() && "Anthropic-API-Key"].filter(Boolean);
+  const missing = [!settings.discogsToken && "Discogs-Token", !mistral.isConfigured() && "Mistral-Zugang"].filter(Boolean);
   view.innerHTML = `
     ${missing.length ? `<div class="card err">Es fehlt: ${missing.join(" und ")}. <a href="#settings">Jetzt eintragen</a></div>` : ""}
     <div class="scanbox">
@@ -367,11 +367,11 @@ async function onPhoto(e) {
   resetScan();
   scan.photo = file;
   scan.photoUrl = URL.createObjectURL(file);
-  if (!claude.isConfigured()) {
-    scan.error = "Ohne Anthropic-API-Key bitte Interpret und Titel selbst eintragen und suchen.";
+  if (!mistral.isConfigured()) {
+    scan.error = "Ohne Mistral-Zugang bitte Interpret und Titel selbst eintragen und suchen.";
     return rerenderScan();
   }
-  scan.busy = "Claude erkennt das Cover …";
+  scan.busy = "Mistral erkennt das Cover …";
   rerenderScan();
   try {
     const g = await cat.recognize(file);
@@ -562,16 +562,16 @@ const EXAMPLES = ["Sonntagsfrühstück, entspannt", "Dinner mit Freunden", "Part
 function renderAi() {
   header("Playlist für einen Anlass", { back: true });
   view.innerHTML = `
-    ${claude.isConfigured() ? "" : `<div class="card err">Dafür wird ein Anthropic-API-Key benötigt. <a href="#settings">Eintragen</a></div>`}
+    ${mistral.isConfigured() ? "" : `<div class="card err">Dafür wird ein Mistral-Zugang benötigt. <a href="#settings">Eintragen</a></div>`}
     <label class="field" for="a-occ">Anlass, Stimmung, Wünsche</label>
     <textarea id="a-occ" rows="3" placeholder="z. B. Geburtstag meiner Mutter, 70er Soul und Jazz, nicht zu laut">${esc(ai.occasion)}</textarea>
     <div class="chips">${EXAMPLES.map((x) => `<button class="chip ${ai.occasion === x ? "on" : ""}" data-ex="${esc(x)}">${esc(x)}</button>`).join("")}</div>
     <label class="field" for="a-min">Dauer: <b id="a-minv">${ai.minutes}</b> Minuten</label>
     <input type="range" id="a-min" min="15" max="240" step="5" value="${ai.minutes}">
-    <p class="hint">Claude bekommt dafür eine Liste deiner Platten (Interpret, Titel, Jahr, Genre) und danach die Songlisten der ausgewählten Platten. Kosten: wenige Cent.</p>
+    <p class="hint">Mistral bekommt dafür eine Liste deiner Platten (Interpret, Titel, Jahr, Genre) und danach die Songlisten der ausgewählten Platten. Die Nutzung wird über dein Mistral-Konto abgerechnet.</p>
     ${ai.busy ? busyHtml(ai.busy) : ""}
     ${ai.error ? `<p class="err">${esc(ai.error)}</p>` : ""}
-    <button class="btn primary" id="a-go" ${ai.busy || !claude.isConfigured() ? "disabled" : ""}>${ICON.spark} Playlist zusammenstellen</button>`;
+    <button class="btn primary" id="a-go" ${ai.busy || !mistral.isConfigured() ? "disabled" : ""}>${ICON.spark} Playlist zusammenstellen</button>`;
   $("#a-occ").addEventListener("input", (e) => (ai.occasion = e.target.value));
   $$("[data-ex]").forEach((b) => b.addEventListener("click", () => { ai.occasion = b.dataset.ex; renderAi(); }));
   $("#a-min").addEventListener("input", (e) => { ai.minutes = +e.target.value; $("#a-minv").textContent = ai.minutes; });
@@ -606,14 +606,19 @@ async function renderSettings() {
     <input type="password" id="s-discogs" value="${esc(settings.discogsToken)}" placeholder="Persönlicher Discogs-Token" autocomplete="off" aria-label="Discogs-Token">
     <p><a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener">Discogs-Entwicklerseite öffnen</a></p>
 
-    <h2>Claude (Covererkennung und KI-Playlisten)</h2>
-    <p class="hint">API-Key auf console.anthropic.com erstellen (Abrechnung nach Verbrauch). Der Key bleibt in diesem Browser und geht nur an Anthropic.</p>
-    <input type="password" id="s-key" value="${esc(settings.anthropicKey)}" placeholder="sk-ant-…" autocomplete="off" aria-label="Anthropic-API-Key">
-    <p><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic-Konsole öffnen</a></p>
-    <label class="radio"><input type="radio" name="model" value="${MODEL_OPUS}" ${settings.model === MODEL_OPUS ? "checked" : ""}>
-      <span><b>Claude Opus 5.5</b> – beste Erkennung, ca. 1–2 Cent pro Cover</span></label>
-    <label class="radio"><input type="radio" name="model" value="${MODEL_HAIKU}" ${settings.model === MODEL_HAIKU ? "checked" : ""}>
-      <span><b>Claude Haiku 5.5</b> – sehr günstig (unter 0,1 Cent pro Cover), erkennt schwierige Cover schlechter</span></label>
+    <h2>Mistral (Covererkennung und KI-Playlisten)</h2>
+    <p class="hint">Die Anfragen laufen über deinen eigenen Vercel-Dienst. Den Mistral-API-Key hinterlegst du nur bei Vercel, nicht hier.</p>
+    <label class="field" for="s-mistral-url">Vercel-API-Adresse</label>
+    <input type="url" id="s-mistral-url" value="${esc(settings.mistralEndpoint)}" placeholder="https://dein-projekt.vercel.app/api/mistral" autocomplete="off" autocapitalize="off">
+    <label class="field" for="s-mistral-key">Zugangsschlüssel für Vercel</label>
+    <input type="password" id="s-mistral-key" value="${esc(settings.mistralAppKey)}" placeholder="VINYL_APP_KEY" autocomplete="off">
+    <p><button class="btn" id="s-mistral-generate">Neuen Zugangsschlüssel erzeugen</button></p>
+    <p class="hint">Zum Einrichten erzeugst du hier einen Schlüssel und hinterlegst ihn bei Vercel als <b>VINYL_APP_KEY</b>. Den Mistral-API-Key hinterlegst du dort als <b>MISTRAL_API_KEY</b>.</p>
+    <p><a href="https://vercel.com/dashboard" target="_blank" rel="noopener">Vercel öffnen</a> · <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener">Mistral-API-Schlüssel öffnen</a></p>
+    <label class="radio"><input type="radio" name="model" value="${MODEL_SMALL}" ${settings.model === MODEL_SMALL ? "checked" : ""}>
+      <span><b>Mistral Small</b> – für den Start und die meisten Cover, geringerer Verbrauch</span></label>
+    <label class="radio"><input type="radio" name="model" value="${MODEL_LARGE}" ${settings.model === MODEL_LARGE ? "checked" : ""}>
+      <span><b>Mistral Large</b> – für schwierige Cover, höherer Verbrauch</span></label>
     <label class="switch"><span><b>Schnellmodus</b><br><span class="hint">Bei sicherer Erkennung wird der beste Treffer sofort gespeichert – ideal zum Durcharbeiten vieler Platten.</span></span>
       <input type="checkbox" id="s-quick" ${settings.quickMode ? "checked" : ""}></label>
 
@@ -650,7 +655,17 @@ async function renderSettings() {
     location.replace(location.pathname + "?v=" + Date.now() + "#settings");
   });
   $("#s-discogs").addEventListener("change", (e) => { settings.discogsToken = e.target.value; toast("Gespeichert"); });
-  $("#s-key").addEventListener("change", (e) => { settings.anthropicKey = e.target.value; toast("Gespeichert"); });
+  $("#s-mistral-url").addEventListener("change", (e) => { settings.mistralEndpoint = e.target.value; toast("Gespeichert"); });
+  $("#s-mistral-key").addEventListener("change", (e) => { settings.mistralAppKey = e.target.value; toast("Gespeichert"); });
+  $("#s-mistral-generate").addEventListener("click", () => {
+    if (settings.mistralAppKey && !confirm("Den vorhandenen Zugangsschlüssel ersetzen?")) return;
+    try {
+      const key = mistral.createAppKey();
+      settings.mistralAppKey = key;
+      $("#s-mistral-key").value = key;
+      toast("Schlüssel erzeugt – jetzt bei Vercel als VINYL_APP_KEY hinterlegen");
+    } catch (e) { toast(e.message); }
+  });
   $$("[name=model]").forEach((r) => r.addEventListener("change", () => (settings.model = r.value)));
   $("#s-quick").addEventListener("change", (e) => (settings.quickMode = e.target.checked));
   const backup = async (photos) => {
