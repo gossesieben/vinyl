@@ -2,15 +2,22 @@
 const get = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
-export const MODEL_OPUS = "claude-opus-5-5";
-export const MODEL_HAIKU = "claude-haiku-5-5";
+try { localStorage.removeItem("anthropicKey"); } catch {}
+
+export const MODEL_LARGE = "mistral-large-4-0";
+export const MODEL_SMALL = "mistral-small-2506";
 
 export const settings = {
   get discogsToken() { return get("discogsToken", ""); },
   set discogsToken(v) { set("discogsToken", v.trim()); },
-  get anthropicKey() { return get("anthropicKey", ""); },
-  set anthropicKey(v) { set("anthropicKey", v.trim()); },
-  get model() { return get("model", MODEL_OPUS); },
+  get mistralEndpoint() { return get("mistralEndpoint", ""); },
+  set mistralEndpoint(v) { set("mistralEndpoint", v.trim().replace(/\/+$/, "")); },
+  get mistralAppKey() { return get("mistralAppKey", ""); },
+  set mistralAppKey(v) { set("mistralAppKey", v.trim()); },
+  get model() {
+    const value = get("model", MODEL_SMALL);
+    return value === MODEL_LARGE || value === MODEL_SMALL ? value : MODEL_SMALL;
+  },
   set model(v) { set("model", v); },
   get quickMode() { return get("quickMode", "0") === "1"; },
   set quickMode(v) { set("quickMode", v ? "1" : "0"); },

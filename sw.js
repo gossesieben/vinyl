@@ -1,7 +1,7 @@
 // Offline-Fähigkeit: App-Dateien zwischenspeichern, neue Versionen bevorzugen.
-const CACHE = "vinylkatalog-v9";
+const CACHE = "vinylkatalog-v10";
 const FILES = ["./", "index.html", "css/style.css", "js/app.js", "js/catalog.js", "js/db.js", "js/discogs.js",
-  "js/claude.js", "js/settings.js", "js/github.js", "vendor/anthropic-sdk.js", "manifest.webmanifest", "icons/icon.svg",
+  "js/mistral.js", "js/settings.js", "js/github.js", "manifest.webmanifest", "icons/icon.svg",
   "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
